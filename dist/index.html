@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#121114">
 <title>Cinepick — A film journal.</title>
+<link rel="icon" type="image/svg+xml" href="mark.svg">
 <meta name="description" content="Find your next great movie based on taste, mood and quality.">
 <link rel="stylesheet" href="style.css">
 <script defer src="data.js"></script><script defer src="films.js"></script><script defer src="catalog.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header class="header"><div class="shell header-inner">
-<button class="brand" data-page="genres" aria-label="Cinepick home"><span class="brandmark"><i></i><i></i><i></i></span><span>cinepick<span class="lime">.</span></span></button>
+<button class="brand" data-page="genres" aria-label="Cinepick home"><img class="site-mark" src="mark.svg" alt=""><span>cinepick<span class="lime">.</span></span></button>
 <nav aria-label="Main navigation"><button data-page="genres" class="nav active">Themes</button><button data-page="quiz" class="nav">Pick a film</button><button data-page="taste" class="nav">My profile</button></nav>
 <div class="header-tools"><button class="icon-btn search-button" data-action="search" aria-label="Search movies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button><button class="watch-button" data-page="watchlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Watchlist</span><em id="watch-count">0</em></button></div>
 </div></header>

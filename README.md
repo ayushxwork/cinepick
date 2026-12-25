@@ -1,14 +1,14 @@
 # CinePick
 
-CinePick helps you decide what to watch. Start with a mood, pair two films you love, or explore the top 100 movies in a genre.
+CinePick helps you decide what to watch. Choose a pace, merge two genres, or explore the top 100 movies in a genre.
 
 [Try CinePick](https://cinepick-film-night.azureghat8.chatgpt.site)
 
 ## Find a movie
 
 - **Browse** 4,034 built-in films, including 302 Indian titles. Explore 21 genre charts, 20 themed lists, and three regional and international collections. Search Cinemeta for more titles.
-- **Take the quiz** by choosing a collection or genre, marking two or three favourites, and choosing a mood. Each step is optional.
-- **Pair two films** to find movies that share qualities with both, or combine two genres to see where they overlap.
+- **Take the quiz** to choose a genre, select up to five films for this session, and set your familiarity, discovery preference, eras and runtime. You can skip any question.
+- **Pick for me** offers four films after one pace question. Shuffle for another selection or use **Merge genres** to find films that fit two categories.
 - **Build a watchlist** and mark films as watched to keep your recommendations fresh.
 
 ## How rankings work
@@ -19,7 +19,7 @@ Theme lists show tagged films first, then label related picks based on shared ge
 
 ## How the quiz picks a film
 
-The quiz ranks unwatched candidates by audience ratings, popularity, mood and similarity to your favourites. It compares genres, languages and countries, reduces scores for similarities to disliked films, and leaves out films you already rated. Match percentages are ranking estimates.
+The quiz ranks unwatched candidates by audience ratings, popularity, era preferences and similarity to your selections or saved favourites. It compares genres, languages and countries, reduces scores for similarities to disliked films, and leaves out films you already rated. Match percentages are ranking estimates.
 
 When both ratings are available, the audience component blends 55% IMDb via Cinemeta and 45% Letterboxd after scaling both to 100. The catalog includes 989 historical Letterboxd averages matched by normalized title and year from a [partial dataset](https://huggingface.co/datasets/pkchwy/letterboxd-all-movie-data). Other quiz candidates use IMDb alone. Historical scores can change, and title matches can be imperfect. Additional language and country metadata comes from [Letterboxd Movies](https://huggingface.co/datasets/codealchemist01/letterboxd-movies) and Cinemeta.
 
