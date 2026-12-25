@@ -50,3 +50,7 @@ Live searches send query text to Cinemeta. Posters and backgrounds load from Met
 CinePick checks Cinemeta’s popular movie feed and caches released titles and their IMDb ratings for six hours. A film needs at least 7/10 in that feed to receive a popularity boost. When the feed is unavailable, recommendations use bundled ratings, popularity and curated picks. The app does not track Instagram activity.
 
 Recommendations default to well-rated, broadly popular films. Animation requires an animation choice or a relevant favourite or seed film. Hidden gems can surface through an explicit preference or a close match to a lesser-known favourite. These filters apply to recommendations. Search and genre charts remain open for browsing.
+
+### Frame’s quiz guide
+
+Frame stays visible while you scroll. Tap the mascot to stop or replay the current spoken prompt. Mute carries across quiz steps and visits in the same browser. The era question accepts several choices. Skip keeps all eras available, while **Leave it to me** picks the era of your strongest eligible match.

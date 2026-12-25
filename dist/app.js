@@ -341,6 +341,7 @@ const genreExamples={'Indian cinema':19,'Japan & Korea':28,'World favourites':3,
 for(const g of [...collections,'Romance','Horror','Thriller'])genreExamples[g]=chartFilms(g)[0].id
 questions.unshift({key:'genre',q:'Where should we start?',d:'Choose one collection or genre. Skip for a mix of everything.',o:()=>Object.entries(genreExamples).map(([g,id])=>[g,poster(movie(id)),movie(id).title])},{key:'taste',o:[]})
 function inGenre(m){return !answers.genre||answers.genre==='Any'||belongs(m,answers.genre)}
+questions.push({key:'era',q:'Which era are you drawn to?',d:'I’ll give these films a little extra weight.',o:[['Before 1990','◷','Older classics'],['1990–2009','◈','The turn of the millennium'],['2010 onward','✧','Contemporary cinema']]})
 let tasteQuery=''
 function tasteList(){
  const q=tasteQuery.trim().toLowerCase()
@@ -351,11 +352,30 @@ function tasteCount(){const count=set=>set.size;return count(favorites)+' loved 
 function tasteQuestion(){
  return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question 2 of ${questions.length}</div><div class="progress"><span style="width:${200/questions.length}%"></span></div><div class="quiz-pane"><h1>Which films did you love?</h1><p>Pick just <strong>2 or 3 favourites</strong>, then continue. You can skip the rest or search for any film.</p><input type="search" class="field" id="taste-search" aria-label="Search films" placeholder="Search all films…" value="${esc(tasteQuery)}"><label class="note"><input type="checkbox" id="hidden-picks" ${answers.discovery==='Surprise me'?'checked':''}> Include hidden gems</label><div class="taste-list">${tasteList()}</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><span id="taste-count" aria-live="polite">${tasteCount()}</span><button class="primary" data-action="answer" data-value="Any">Continue →</button></div></div></div>`
 }
-function quiz(){if(quizStep===1)return tasteQuestion();if(quizStep>=questions.length)return quizResults();let q=questions[quizStep],o=typeof q.o==='function'?q.o():q.o;return '<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button><span>Question '+(quizStep+1)+' of '+questions.length+'</span></div><div class="progress" aria-label="Quiz progress"><span style="width:'+((quizStep+1)/questions.length*100)+'%"></span></div><div class="quiz-pane"><span class="eyebrow">Pick a film · Movie quiz</span><h1>'+q.q+'</h1><p>'+q.d+'</p><div class="quiz-options">'+o.map(([v,ic,d])=>'<button class="option '+(answers[q.key]===v?'active':'')+'" data-action="answer" data-value="'+esc(v)+'"><span class="option-icon">'+ic+'</span><span><strong>'+esc(labels[v]||v)+'</strong><small>'+esc(d)+'</small></span></button>').join('')+'</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back" '+(quizStep===0?'disabled':'')+'>Back</button><button class="text-button" data-action="answer" data-value="Any">Skip question</button></div></div></div>'}
+function eraOf(m){return m.year<1990?'Before 1990':m.year<2010?'1990–2009':'2010 onward'}
+function eraScreen(){
+ const current=Array.isArray(answers.era)?answers.era:[]
+ const options=questions[quizStep].o
+ return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question ${quizStep+1} of ${questions.length}</div>
+ <div class="progress"><span style="width:${100*(quizStep+1)/questions.length}%"></span></div>
+ <div class="quiz-pane"><h1>Which eras do you like?</h1><p>Pick any that appeal to you. Skip to keep all eras open.</p>
+ <div class="quiz-options">${options.map(([v,ic,d])=>`<button class="option era-choice ${current.includes(v)?'active':''}" data-era="${v}" aria-pressed="${current.includes(v)}"><span class="option-icon">${ic}</span><span><strong>${v}</strong><small>${d}</small></span></button>`).join('')}
+ <button class="option" data-action="answer" data-value="Frame"><span class="option-icon">✦</span><span><strong>Leave it to me</strong><small>Frame picks an era from your best matches</small></span></button></div>
+ <div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><button class="text-button" data-action="answer" data-value="Any">Skip this question</button><button class="primary" data-action="answer" data-value="selected" ${current.length?'':'disabled'}>Continue →</button></div></div></div>`
+}
+function byEra(pool){
+ if(quizExpanded||!answers.era||answers.era==='Any')return pool
+ if(answers.era==='Frame'){
+  const best=ranked(pool,m=>matchScore(m))[0]
+  return best?pool.filter(m=>eraOf(m)===eraOf(best)):[]
+ }
+ return pool.filter(m=>answers.era.includes(eraOf(m)))
+}
+function quiz(){if(questions[quizStep]?.key==='era')return eraScreen();if(quizStep===1)return tasteQuestion();if(quizStep>=questions.length)return quizResults();let q=questions[quizStep],o=typeof q.o==='function'?q.o():q.o;return '<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button><span>Question '+(quizStep+1)+' of '+questions.length+'</span></div><div class="progress" aria-label="Quiz progress"><span style="width:'+((quizStep+1)/questions.length*100)+'%"></span></div><div class="quiz-pane"><span class="eyebrow">Pick a film · Movie quiz</span><h1>'+q.q+'</h1><p>'+q.d+'</p><div class="quiz-options">'+o.map(([v,ic,d])=>'<button class="option '+(answers[q.key]===v?'active':'')+'" data-action="answer" data-value="'+esc(v)+'"><span class="option-icon">'+ic+'</span><span><strong>'+esc(labels[v]||v)+'</strong><small>'+esc(d)+'</small></span></button>').join('')+'</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back" '+(quizStep===0?'disabled':'')+'>Back</button><button class="text-button" data-action="answer" data-value="Any">Skip question</button></div></div></div>'}
 function quizResults(){
  const pool=MOVIES.filter(quizGuide()).filter(m=>!searchOnly.has(m.imdb)&&m.year>0&&m.year<=new Date().getFullYear()&&(quizExpanded||inGenre(m))&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)&&m.quality>0&&m.runtime>=60)
- const ms=spread(ranked(pool,m=>matchScore(m)+discovery(m)/1000)).slice(0,100)
-let top=ms[0];let picked=Object.entries(answers).filter(([k,v])=>!quizExpanded?v!=='Any':v!=='Any'&&!['genre','language','runtime'].includes(k)).map(([k,v])=>labels[v]||v);
+ const ms=spread(ranked(byEra(pool),m=>matchScore(m)+discovery(m)/1000)).slice(0,100)
+let top=ms[0];let picked=Object.entries(answers).filter(([k,v])=>!quizExpanded?v!=='Any':v!=='Any'&&!['genre','language','runtime'].includes(k)).map(([k,v])=>k==='era'?(v==='Frame'&&top?'Frame chose '+eraOf(top):Array.isArray(v)?v.join(' / '):v):labels[v]||v);
 return '<div class="quiz-shell">'+intro('Tonight’s picks.',quizExpanded?'Showing all collections.':'Your taste, mood, audience ratings and popularity. Match scores are estimates.','Quiz complete')+'<div class="chips">'+picked.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')+'</div>'+
 (!top?empty('No unseen matches left','Try all collections or retake the quiz.','Broaden criteria','broaden-quiz'):'<div class="result-top">'+cover(top)+'<div><span class="result-label">'+matchScore(top)+'% match</span><h2>'+esc(top.title)+'</h2><div class="metadata">'+top.year+' · ' +esc(top.language==='Language unavailable'?top.country||top.genre:top.language)+' · '+top.runtime+' min</div><p>'+esc(top.description)+'</p><p class="lime" style="font-size:14px">'+esc(quizReason(top))+'</p><div class="actions" style="margin-top:14px"><button class="primary" data-action="detail" data-id="'+top.id+'">View movie</button><button class="secondary" data-action="save" data-id="'+top.id+'">'+icon(saved.has(top.id)?'check':'book')+(saved.has(top.id)?'Saved':'Save')+'</button></div></div></div>'+
 (ms.length>1?'<h3 style="margin-bottom:13px">Two more to consider</h3><div class="result-runners">'+ms.slice(1,3).map(m=>'<div class="runner">'+cover(m)+'<div><h3>'+esc(m.title)+'</h3><p>'+m.runtime+' min · ' +esc(m.language==='Language unavailable'?m.country||m.genre:m.language)+'</p><p>'+matchScore(m)+'% match · '+esc(quizReason(m))+'</p><button class="text-button" data-action="detail" data-id="'+m.id+'">View details</button></div></div>').join('')+'</div>':'')+(ms.length>3?'<details><summary>See '+(ms.length-3)+' more picks</summary>'+grid(ms.slice(3),Object.fromEntries(ms.slice(3).map(m=>[m.id,matchScore(m)+'% match'])),4)+'</details>':'')+(quizExpanded?'<p class="note">All collections included.</p>':''))+'<div class="actions"><button class="secondary" data-action="start-quiz">Take quiz again</button><button class="text-button" data-page="explore">Search films</button></div></div>'}
@@ -380,7 +400,10 @@ const critic=`<svg class="critic" role="img" aria-label="Frame, CinePick’s fil
 <g fill="none" stroke="#dc4026" stroke-width="9"><circle cx="149" cy="103" r="32"/><circle cx="222" cy="99" r="32"/><path d="M181 100L191 100M117 98L94 91"/></g>
 <g class="look"><g class="blink"><ellipse cx="160" cy="102" rx="9" ry="18"/><ellipse cx="233" cy="98" rx="9" ry="18"/></g></g>
 <path d="M179 128l13 -1 -6 7Z" fill="#faf1db"/>
-<path d="M186 133q-9 13 -18 2m18 -2q9 11 18 -1" fill="none" stroke="#faf1db" stroke-width="2"/>
+<path class="smile-eyes" d="M135 106q14 -22 28 0M208 102q14 -22 28 0" stroke="#201f1c" fill="none" stroke-width="7" stroke-linecap="round"/>
+<path class="brows" d="M128 63l26 -9M210 53l22 6" stroke="#faf1db" stroke-width="5" stroke-linecap="round"/>
+<ellipse class="mouth" cx="186" cy="143" rx="10" ry="9" fill="#ff9178"/>
+<path class="whisker" d="M186 133q-9 13 -18 2m18 -2q9 11 18 -1" fill="none" stroke="#faf1db" stroke-width="2"/>
 <path d="M119 117L69 109M119 125L71 132M246 120L288 109M249 127L289 133" stroke="#201f1c" stroke-width="3"/>
 <path fill="#c33320" d="M127 159q55 23 92 -3l5 13q-39 28 -101 3Z"/>
 <g transform="rotate(-15 246 207)" stroke="#201f1c" stroke-width="4">
@@ -391,6 +414,96 @@ const critic=`<svg class="critic" role="img" aria-label="Frame, CinePick’s fil
 <g class="stars"><path d="M72 28v37M54 46h36M302 53v32M286 69h32" stroke="#c33320" stroke-width="4"/></g>
 <path d="M25 241q70 -12 158 -3l29 8Z"/>
 </svg>`
+const greeting="Hi, I’m Frame! Grab the popcorn. Let’s find your next favourite film!"
+function frameCue(){
+ if(page==='quiz'){
+  if(quizStep>=questions.length)return ['happy','The verdict is in!']
+  if(!quizStep)return ['curious','What kind of film tonight?']
+  if(quizStep===1)return ['curious','Pick 4–5 films to guide me.']
+  if(quizStep===2)return ['curious','Classics or deeper cuts?']
+  return ['curious',['Take your time.','I’m taking notes.','Time for a plot twist?'][quizStep%3]]
+ }
+ return ({
+  genres:chart?['curious','What catches your eye?']:['happy','I saved you a seat!'],
+  explore:['curious','What are we looking for?'],
+  watchlist:['happy',saved.size?'Your own film festival!':'Save a film for later.'],
+  taste:['curious','Tell me about your favourites.'],
+  home:['happy','Let’s find a double feature.']
+ })[page]||['happy','Ready to roll?']
+}
+function cueFrame(mood,line){
+ const box=$('.frame-host')
+ if(!box||box.classList.contains('speaking'))return
+ box.dataset.mood=mood
+ box.querySelector('.line').textContent=line
+}
+const spoken={
+ genre:'What kind of movie are you in the mood for?',
+ taste:'Pick two or three films you loved. You can skip the rest.',
+ sample:'Pick four or five films you loved, or skip this step.',
+ experience:'How familiar are you with this genre?',
+ discovery:'A crowd favourite, or a hidden gem?',
+ mood:'How do you want to feel tonight?',
+ era:'Which movie era do you prefer? You can choose more than one, skip this question, or leave it to me!',
+ runtime:'How much time do you have for a movie?',
+ results:'Your picks are ready. Let’s roll!'
+}
+let muted=false,lastStage='',currentVoice
+try{muted=localStorage.getItem('cinepick:muted')==='true'}catch{}
+function mountFrame(){
+ const quiz=page==='quiz'
+ const key=quiz?(questions[quizStep]?.key||'results'):''
+ const stage=key==='taste'&&typeof quizPicks!=='undefined'?'sample':key
+ const changed=stage!==lastStage
+ lastStage=stage
+ if(currentVoice&&(changed||!quiz))currentVoice.pause()
+ const host=document.createElement('div')
+ host.className='frame-host'+(quiz?' guide-host':'')
+ host.innerHTML='<button class="frame-play">'+critic+'<span class="sound-tag"></span></button><span class="line" aria-live="polite"></span>'+(quiz?'<button class="frame-mute text-button"></button>':'')
+ const present=app.querySelector('.critic')
+ if(!quiz&&present)present.replaceWith(host)
+ else (app.querySelector('.quiz-shell')||app).prepend(host)
+ const line=stage?spoken[stage]:frameCue()[1]
+ cueFrame(stage?(stage==='results'?'happy':'curious'):frameCue()[0],line)
+ const btn=host.querySelector('.frame-play'),toggle=host.querySelector('.frame-mute')
+ const clip=!changed&&quiz&&currentVoice?currentVoice:new Audio(stage?'voice/'+stage+'.mp3':'frame.wav')
+ currentVoice=clip
+ clip.preload='none'
+ function sync(playing){
+  host.classList.toggle('speaking',playing)
+  btn.setAttribute('aria-label',playing?'Stop Frame':'Hear Frame')
+  btn.querySelector('.sound-tag').textContent=playing?'■ Stop':'▶ Hear Frame'
+  if(toggle){toggle.textContent=muted?'Unmute':'Mute';toggle.setAttribute('aria-label',toggle.textContent+' Frame')}
+ }
+ function play(){
+  if(!quiz)cueFrame('happy',greeting)
+  clip.currentTime=0
+  sync(true)
+  clip.play().catch(()=>sync(false))
+ }
+ function setMute(value){
+  muted=value
+  try{localStorage.setItem('cinepick:muted',String(muted))}catch{}
+  if(muted){clip.pause();sync(false)}else play()
+ }
+ clip.onended=()=>{sync(false);if(!quiz)cueFrame(...frameCue())}
+ clip.onerror=()=>sync(false)
+ btn.onclick=()=>{
+  if(host.classList.contains('speaking')){clip.pause();sync(false)}
+  else if(quiz)setMute(false)
+  else play()
+ }
+ if(toggle)toggle.onclick=()=>setMute(!muted)
+ sync(!clip.paused)
+ if(quiz&&changed&&!muted)play()
+}
+
+function measureHeader(){
+ const header=document.querySelector('.header')
+ if(header)document.documentElement.style.setProperty('--header-height',Math.ceil(header.getBoundingClientRect().height)+'px')
+}
+measureHeader()
+window.addEventListener('resize',measureHeader)
 function render(scroll=false){
 const picking=['home','quiz','blend'].includes(page)
 const active=picking?'quiz':page==='explore'&&filters.tag?'genres':page
@@ -404,6 +517,7 @@ if(page==='explore'){
  search.insertAdjacentHTML('beforebegin','<div class="finder"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg></div>')
  $('.finder').append(search)
 }
+mountFrame()
 document.querySelectorAll('.nav').forEach(x=>{x.classList.toggle('active',x.dataset.page===active);if(x.dataset.page===active)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});updateCount();if(page==='explore'){
  app.querySelectorAll('select[data-filter]').forEach(el=>{
  el.hidden=true
@@ -418,6 +532,15 @@ if(b.id==='seed')return openMix(0,'single')
 if(d.pickFilter)return openMix(0,'filter',b.previousElementSibling)
 if(d.slot!=null)return openMix(Number(d.slot),merging?'genre':'pair')
 if(d.page==='blend')merging=!!d.merge
+if(d.era){
+ const eras=new Set(Array.isArray(answers.era)?answers.era:[])
+ if(eras.has(d.era))eras.delete(d.era);else eras.add(d.era)
+ answers.era=[...eras]
+ b.classList.toggle('active',eras.has(d.era))
+ b.setAttribute('aria-pressed',String(eras.has(d.era)))
+ $('.quiz-bottom .primary').disabled=!eras.size
+ return
+}
 if(d.chart||d.theme){chart={name:d.chart||d.theme,theme:!!d.theme};nav('genres');return}
 if(d.page){chart=null;if(d.page==='quiz'&&page!=='quiz'){quizStep=0;answers={};tasteQuery='';quizExpanded=false}if(d.page==='explore'&&page!=='explore')resetFilters();nav(d.page);return}
 switch(d.action){
@@ -441,7 +564,7 @@ case 'like':case 'avoid':{
  b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',(x.dataset.action==='like'?favorites:dislikes).has(id)))
  $('#taste-count').textContent=tasteCount();break}
 case 'start-quiz':tasteQuery='';quizStep=0;answers={};quizExpanded=false;nav('quiz');break;
-case 'answer':{let q=questions[quizStep];if(!q)return;if(q.key==='genre')tasteQuery='';if(q.key==='mood'&&answers.mood!==d.value)delete answers.detail;answers[q.key]=d.value;quizStep++;render(true);break}
+case 'answer':{let q=questions[quizStep];if(!q)return;if(q.key==='genre')tasteQuery='';if(q.key==='mood'&&answers.mood!==d.value)delete answers.detail;if(q.key!=='era'||d.value!=='selected')answers[q.key]=d.value;quizStep++;render(true);break}
 case 'quiz-back':quizStep=Math.max(0,quizStep-1);render(true);break;
 case 'broaden-quiz':quizExpanded=true;render(true);break;
 case 'watch-tab':watchTab=d.tab;render(false);break;
