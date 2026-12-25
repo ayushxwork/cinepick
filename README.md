@@ -44,3 +44,9 @@ Import the repository in [Vercel](https://vercel.com/new), keep the repository r
 CinePick loads its bundled catalog from [films.js](dist/films.js) and [data.js](dist/data.js). [catalog.js](dist/catalog.js) handles live searches and [app.js](dist/app.js) contains the ranking and interface logic.
 
 Live searches send query text to Cinemeta. Posters and backgrounds load from MetaHub. These services require internet access. Favourites, dislikes, watch history, and saved films stay in your browser’s local storage for the current site. Clearing site data removes them.
+
+### Popularity and personal preferences
+
+CinePick checks Cinemeta’s popular movie feed and caches released titles and their IMDb ratings for six hours. A film needs at least 7/10 in that feed to receive a popularity boost. When the feed is unavailable, recommendations use bundled ratings, popularity and curated picks. The app does not track Instagram activity.
+
+Recommendations default to well-rated, broadly popular films. Animation requires an animation choice or a relevant favourite or seed film. Hidden gems can surface through an explicit preference or a close match to a lesser-known favourite. These filters apply to recommendations. Search and genre charts remain open for browsing.

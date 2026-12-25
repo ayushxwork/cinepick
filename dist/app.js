@@ -35,10 +35,66 @@ function belongs(m,g){
  return filmGenres(m).includes(g)
 }
 function audience(m){
- return m.lb ? (m.quality ? .55*m.quality+.45*m.lb*20 : m.lb*20) : m.quality
+ const rating=imdbScore(m)
+ return m.lb ? (rating ? .55*rating+.45*m.lb*20 : m.lb*20) : rating
 }
+// A place on the popular list reflects attention, not approval.
+let popularNow=new Set(),liveRatings=new Map()
+function applyFeed(rows){
+ liveRatings=new Map(rows)
+ popularNow=new Set(rows.filter(([,score])=>score>=70).map(([id])=>id))
+}
+function imdbScore(m){return liveRatings.get(m.imdb)??m.quality}
+async function refreshPopularity(){
+ const key='cinepick:popular-v2'
+ try{
+  const saved=JSON.parse(localStorage.getItem(key))
+  if(Array.isArray(saved?.rows)&&Date.now()-saved.time<6*3600000){
+   applyFeed(saved.rows)
+   return
+  }
+ }catch{}
+ try{
+  const {metas}=await catalog('catalog/movie/top/skip=0')
+  const rows=metas.filter(x=>x.type==='movie'&&/^tt\d+$/.test(x.id)&&Number(x.imdbRating)>0&&Number(x.imdbRating)<=10&&Date.parse(x.released)<=Date.now()).map(x=>[x.id,Math.round(Number(x.imdbRating)*10)])
+  if(!rows.length)return
+  applyFeed(rows)
+  localStorage.setItem(key,JSON.stringify({time:Date.now(),rows}))
+ }catch{ /* Bundled ratings and popularity still work offline. */ }
+}
+function mainstream(m){
+ const threshold=m.country==='India'?1.8:5
+ return !!(m.featured||popularNow.has(m.imdb)||m.pop>=threshold)
+}
+function guide({genre='',seeds=[],hidden=false}={}){
+ const liked=[...favorites].map(movie).filter(Boolean).concat(seeds.filter(Boolean))
+ const animated=genre==='Animation'||liked.some(m=>belongs(m,'Animation'))
+ const nicheLikes=liked.filter(m=>!mainstream(m))
+ return m=>{
+  if(searchOnly.has(m.imdb)||m.runtime<60||!m.year||(m.year>=new Date().getFullYear()&&!popularNow.has(m.imdb))||imdbScore(m)<65||audience(m)<70)return false
+  if(belongs(m,'Animation')&&(!animated||audience(m)<74))return false
+  if(hidden)return true
+  if(liveRatings.has(m.imdb)&&imdbScore(m)<70)return false
+  if(mainstream(m))return true
+  return nicheLikes.some(f=>affinity(m,f)>=65)
+ }
+}
+function quizGuide(){
+ return guide({genre:answers.genre,hidden:answers.discovery==='Surprise me'})
+}
+function spread(list){
+ const selected=[],later=[],used=new Set()
+ for(const m of list){
+  const key=m.title.toLowerCase().split(/:| part | chapter | [0-9]+$/)[0]
+  if(selected.length<3&&!used.has(key)){selected.push(m);used.add(key)}
+  else later.push(m)
+ }
+ return selected.concat(later)
+}
+
 function reach(m){
- return Math.max(m.featured?100:0,Math.min(100,Math.log1p(Math.max(0,m.pop||0))*22))
+ if(popularNow.has(m.imdb))return 100
+ return Math.max(m.featured?86:0,Math.min(93,Math.log1p(Math.max(0,m.pop||0))*22))
 }
 // Keep more intense titles searchable without featuring them by default.
 const searchOnly=new Set(['tt0290673','tt1029234','tt0856288','tt0337573','tt0073650','tt0870984','tt4016934','tt1588170','tt0119237','tt0144201'])
@@ -69,7 +125,7 @@ function quizReason(m){
  const best=ranked([...favorites].map(movie).filter(Boolean),x=>affinity(m,x))[0]
  const shared=best&&filmGenres(m).filter(g=>belongs(best,g))
  const why=shared?.length?'Shares '+shared.slice(0,2).join(' and ')+' with '+best.title+'. ':''
- return why+[m.quality?'IMDb '+(m.quality/10).toFixed(1)+'/10':'',m.lb?'Letterboxd '+m.lb+'/5':'',m.country].filter(Boolean).join(' · ')
+ return why+[popularNow.has(m.imdb)?'Popular on Cinemeta':'',imdbScore(m)?'IMDb '+(imdbScore(m)/10).toFixed(1)+'/10':'',m.lb?'Letterboxd '+m.lb+'/5':'',m.country].filter(Boolean).join(' · ')
 }
 
 const categories='Action Adventure Animation Biography Comedy Crime Documentary Drama Family Fantasy History Horror Music Musical Mystery Romance Sci-fi Sport Thriller War Western'.split(' ')
@@ -117,7 +173,7 @@ function quick(iconName,title,desc,action,pageName){return '<button class="quick
 function overlap(a,b){return a.filter(x=>b.includes(x)).length}
 function similarity(m,other){return (overlap(m.tags,other.tags)*12+overlap(m.moods,other.moods)*7+(m.genre.toLowerCase()===other.genre.toLowerCase()?12:connections(m,other).some(t=>[m.genre,other.genre].includes(t))?9:0)+(m.pace===other.pace&&m.pace!=="Pace unknown"?6:0))}
 function myMatch(m){let f=[...favorites].map(movie).filter(Boolean);return f.length?f.reduce((s,x)=>s+similarity(m,x),0)/f.length:0}
-function rankedTaste(){return ranked(MOVIES.filter(m=>!searchOnly.has(m.imdb)&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)),m=>matchScore(m,false))}
+function rankedTaste(){return ranked(MOVIES.filter(guide()).filter(m=>!searchOnly.has(m.imdb)&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)),m=>matchScore(m,false))}
 function tasteReason(m){let f=[...favorites].map(movie).filter(Boolean),matches=[...new Set(f.flatMap(x=>connections(m,x)))];return matches.length?'Shared: '+matches.slice(0,2).join(' · '):'Highly ranked in the catalog'}
 let seed=3
 function connections(a,b){
@@ -125,7 +181,7 @@ function connections(a,b){
  return [...new Set([...common([...a.tags,a.genre],[...b.tags,b.genre]),...common(a.moods,b.moods),...(a.pace===b.pace&&a.pace!=='Pace unknown'?[a.pace]:[])])]
 }
 function nearby(m){
- return ranked(MOVIES.filter(x=>x.id!==m.id&&!dislikes.has(x.id)&&!watched.has(x.id)),x=>similarity(x,m)+catalogScore(x)*.25)
+ return ranked(MOVIES.filter(guide({seeds:[m]})).filter(x=>x.id!==m.id&&!dislikes.has(x.id)&&!watched.has(x.id)),x=>similarity(x,m)+catalogScore(x)*.25)
 }
 function home(){
  const m=movie(seed),list=nearby(m).slice(0,100)
@@ -215,11 +271,11 @@ function blendPage(){
  const notes={}
  let ms=MOVIES.filter(m=>!watched.has(m.id)&&!dislikes.has(m.id))
  if(merging){
- ms=ms.filter(m=>duo.every(g=>filmGenres(m).includes(g))).sort((a,b)=>catalogScore(b)-catalogScore(a)).slice(0,100)
+ ms=ms.filter(guide({genre:duo.includes('Animation')?'Animation':''})).filter(m=>duo.every(g=>filmGenres(m).includes(g))).sort((a,b)=>catalogScore(b)-catalogScore(a)).slice(0,100)
  ms.forEach(m=>notes[m.id]=duo.join(' + '))
  }else{
  const [a,b]=blend.map(movie)
- ms=ms.filter(m=>!blend.includes(m.id)).sort((x,y)=>blendScore(y,a,b)-blendScore(x,a,b)).slice(0,100)
+ ms=ms.filter(guide({seeds:[a,b]})).filter(m=>!blend.includes(m.id)).sort((x,y)=>blendScore(y,a,b)-blendScore(x,a,b)).slice(0,100)
  ms.forEach(m=>notes[m.id]=[...new Set([...connections(m,a).slice(0,1),...connections(m,b).slice(0,1)])].join(' · ')||'Highly ranked in the catalog')
  }
  return html+'<section class="section mix-results">'+sectionHead(ms.length?(merging?duo.join(' × '):'The blend'):'No unwatched matches',ms.length?'':'Change either selection to try another pairing.')+grid(ms,notes)+'</section>'
@@ -241,7 +297,7 @@ function openMix(i,mode='pair',filter=null){
  input.oninput=()=>{
  list.innerHTML=options.map((o,n)=>{
  if(!o.title.toLowerCase().includes(input.value.trim().toLowerCase()))return ''
- const count=merging&&values[1-i]?MOVIES.filter(m=>!watched.has(m.id)&&!dislikes.has(m.id)&&[o.key,values[1-i]].every(g=>filmGenres(m).includes(g))).length:null
+ const count=merging&&values[1-i]?MOVIES.filter(guide({genre:[o.key,values[1-i]].includes('Animation')?'Animation':''})).filter(m=>!watched.has(m.id)&&!dislikes.has(m.id)&&[o.key,values[1-i]].every(g=>filmGenres(m).includes(g))).length:null
  return `<button data-choice="${n}" aria-pressed="${values[i]===o.key}" ${count===0?'disabled':''}>${filter?'':mixArt(o)}<span>${esc(o.title)}<small>${count===null?esc(o.sub):count+' with '+esc(values[1-i])}</small></span><i>${values[i]===o.key?'✓':'↗'}</i></button>`
  }).join('')||'<p>No matches. Try another search.</p>'
  list.scrollTop=0
@@ -288,20 +344,17 @@ function inGenre(m){return !answers.genre||answers.genre==='Any'||belongs(m,answ
 let tasteQuery=''
 function tasteList(){
  const q=tasteQuery.trim().toLowerCase()
- const items=ranked(MOVIES.filter(m=>q?m.title.toLowerCase().includes(q):!searchOnly.has(m.imdb)&&inGenre(m)&&m.year<=new Date().getFullYear()&&m.quality>=65),m=>discovery(m)+(q&&m.title.toLowerCase()===q?150:0))
+ const items=ranked((q?MOVIES:MOVIES.filter(quizGuide())).filter(m=>q?m.title.toLowerCase().includes(q):!searchOnly.has(m.imdb)&&inGenre(m)&&m.year<=new Date().getFullYear()&&m.quality>=65),m=>discovery(m)+(q&&m.title.toLowerCase()===q?150:0))
  return items.slice(0,8).map(m=>`<div class="taste-row"><span class="mini-art" style="--light:${m.light};--dark:${m.dark}">${poster(m)}</span><span>${esc(m.title)} <small>${m.year}</small></span>${[['like','Loved',favorites],['avoid','Disliked',dislikes]].map(([key,label,set])=>`<button class="chip" data-action="${key}" data-id="${m.id}" aria-label="${label} ${esc(m.title)}" aria-pressed="${set.has(m.id)}">${label}</button>`).join('')}</div>`).join('')||'<p>No matches. Add a title using search to include it here.</p>'
 }
 function tasteCount(){const count=set=>set.size;return count(favorites)+' loved · '+count(dislikes)+' disliked overall'}
 function tasteQuestion(){
- return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question 2 of ${questions.length}</div><div class="progress"><span style="width:${200/questions.length}%"></span></div><div class="quiz-pane"><h1>Which films did you love?</h1><p>Pick just <strong>2 or 3 favourites</strong>, then continue. You can skip the rest or search for any film.</p><input type="search" class="field" id="taste-search" aria-label="Search films" placeholder="Search all films…" value="${esc(tasteQuery)}"><div class="taste-list">${tasteList()}</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><span id="taste-count" aria-live="polite">${tasteCount()}</span><button class="primary" data-action="answer" data-value="Any">Continue →</button></div></div></div>`
+ return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question 2 of ${questions.length}</div><div class="progress"><span style="width:${200/questions.length}%"></span></div><div class="quiz-pane"><h1>Which films did you love?</h1><p>Pick just <strong>2 or 3 favourites</strong>, then continue. You can skip the rest or search for any film.</p><input type="search" class="field" id="taste-search" aria-label="Search films" placeholder="Search all films…" value="${esc(tasteQuery)}"><label class="note"><input type="checkbox" id="hidden-picks" ${answers.discovery==='Surprise me'?'checked':''}> Include hidden gems</label><div class="taste-list">${tasteList()}</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><span id="taste-count" aria-live="polite">${tasteCount()}</span><button class="primary" data-action="answer" data-value="Any">Continue →</button></div></div></div>`
 }
 function quiz(){if(quizStep===1)return tasteQuestion();if(quizStep>=questions.length)return quizResults();let q=questions[quizStep],o=typeof q.o==='function'?q.o():q.o;return '<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button><span>Question '+(quizStep+1)+' of '+questions.length+'</span></div><div class="progress" aria-label="Quiz progress"><span style="width:'+((quizStep+1)/questions.length*100)+'%"></span></div><div class="quiz-pane"><span class="eyebrow">Pick a film · Movie quiz</span><h1>'+q.q+'</h1><p>'+q.d+'</p><div class="quiz-options">'+o.map(([v,ic,d])=>'<button class="option '+(answers[q.key]===v?'active':'')+'" data-action="answer" data-value="'+esc(v)+'"><span class="option-icon">'+ic+'</span><span><strong>'+esc(labels[v]||v)+'</strong><small>'+esc(d)+'</small></span></button>').join('')+'</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back" '+(quizStep===0?'disabled':'')+'>Back</button><button class="text-button" data-action="answer" data-value="Any">Skip question</button></div></div></div>'}
 function quizResults(){
- const pool=MOVIES.filter(m=>!searchOnly.has(m.imdb)&&m.year>0&&m.year<=new Date().getFullYear()&&(quizExpanded||inGenre(m))&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)&&m.quality>0&&m.runtime>=60)
- const preferred=m=>m.quality>=65&&(m.lb||m.featured||m.pop>=3||m.country==='India')
- const order=m=>matchScore(m)+discovery(m)/1000
- const ms=ranked(pool.filter(preferred),order).slice(0,100)
- if(ms.length<100)ms.push(...ranked(pool.filter(m=>!preferred(m)&&m.quality>=60),order).slice(0,100-ms.length))
+ const pool=MOVIES.filter(quizGuide()).filter(m=>!searchOnly.has(m.imdb)&&m.year>0&&m.year<=new Date().getFullYear()&&(quizExpanded||inGenre(m))&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)&&m.quality>0&&m.runtime>=60)
+ const ms=spread(ranked(pool,m=>matchScore(m)+discovery(m)/1000)).slice(0,100)
 let top=ms[0];let picked=Object.entries(answers).filter(([k,v])=>!quizExpanded?v!=='Any':v!=='Any'&&!['genre','language','runtime'].includes(k)).map(([k,v])=>labels[v]||v);
 return '<div class="quiz-shell">'+intro('Tonight’s picks.',quizExpanded?'Showing all collections.':'Your taste, mood, audience ratings and popularity. Match scores are estimates.','Quiz complete')+'<div class="chips">'+picked.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')+'</div>'+
 (!top?empty('No unseen matches left','Try all collections or retake the quiz.','Broaden criteria','broaden-quiz'):'<div class="result-top">'+cover(top)+'<div><span class="result-label">'+matchScore(top)+'% match</span><h2>'+esc(top.title)+'</h2><div class="metadata">'+top.year+' · ' +esc(top.language==='Language unavailable'?top.country||top.genre:top.language)+' · '+top.runtime+' min</div><p>'+esc(top.description)+'</p><p class="lime" style="font-size:14px">'+esc(quizReason(top))+'</p><div class="actions" style="margin-top:14px"><button class="primary" data-action="detail" data-id="'+top.id+'">View movie</button><button class="secondary" data-action="save" data-id="'+top.id+'">'+icon(saved.has(top.id)?'check':'book')+(saved.has(top.id)?'Saved':'Save')+'</button></div></div></div>'+
@@ -310,7 +363,7 @@ function detail(id){let m=movie(id);if(!m)return;
 let similar=nearby(m).slice(0,4);
 modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><div class="detail-layout">'+cover(m)+'<div><div class="mini-label">'+esc(m.genre)+' / '+esc(m.language)+'</div><h2>'+esc(m.title)+'</h2><div class="metadata">'+m.year+' · '+(m.runtime?m.runtime+' minutes':'Runtime unavailable')+' · '+esc(m.pace)+'</div><p>'+esc(m.description)+'</p><div class="detail-score"><strong>'+m.quality+'/100</strong><span>'+('Cinemeta · IMDb rating × 10')+'</span></div><div class="chips">'+m.tags.map(t=>'<button class="chip" data-action="tag" data-tag="'+esc(t)+'">'+esc(t)+'</button>').join('')+'</div><div class="detail-buttons"><button class="primary" data-action="similar" data-id="'+m.id+'">More like this</button><button class="primary" data-action="save" data-id="'+m.id+'">'+icon(saved.has(m.id)?'check':'book')+(saved.has(m.id)?'Saved':'Watchlist')+'</button><button class="secondary" data-action="favorite-detail" data-id="'+m.id+'">'+icon('heart')+(favorites.has(m.id)?'Liked ♥':'Like film')+'</button><button class="secondary" data-action="watched" data-id="'+m.id+'">'+icon('check')+(watched.has(m.id)?'Watched':'Mark watched')+'</button></div><p class="note">Check local age classifications and content guidance before viewing. Original artwork is illustrative.</p></div></div><div class="modal-section"><h3 style="margin-bottom:16px">More with a similar feel</h3>'+grid(similar)+'</div>';
 if(!modal.open)modal.showModal();modal.dataset.detail=String(id)}
-function about(){modal.dataset.detail='';modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><h2>About Cinepick</h2><p class="subtle" style="margin:16px 0">Quiz scores combine taste, mood, popularity and audience ratings. Letterboxd averages come from a partial historical dataset matched by film title and year. Films without a match use IMDb alone. The catalog includes a Cinemeta snapshot and expands as you browse. Genre lists weight IMDb ratings at 90% and log-scaled TMDB popularity at 10% (capped at 100, missing popularity counts as zero). Explore, pairing, quiz and favourite searches send your title query to Cinemeta. Added films use Cinemeta’s IMDb rating scaled to 100, with zero for missing data. Genre tags help match these titles. Mood and pace are curated only for starter films. Posters load from MetaHub.</p><p class="subtle">Your library, favourites and watchlist stay in this browser. Clearing site data removes your changes.</p>';if(!modal.open)modal.showModal()}
+function about(){modal.dataset.detail='';modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><h2>About Cinepick</h2><p class="subtle" style="margin:16px 0">Popular on Cinemeta means a film appeared in its top feed and had an IMDb rating of at least 7. This check is cached for six hours. Quiz scores combine taste, mood, popularity and audience ratings. Letterboxd averages come from a partial historical dataset matched by film title and year. Films without a match use IMDb alone. The catalog includes a Cinemeta snapshot and expands as you browse. Genre lists weight IMDb ratings at 90% and log-scaled TMDB popularity at 10% (capped at 100, missing popularity counts as zero). Explore, pairing, quiz and favourite searches send your title query to Cinemeta. Added films use Cinemeta’s IMDb rating scaled to 100, with zero for missing data. Genre tags help match these titles. Mood and pace are curated only for starter films. Posters load from MetaHub.</p><p class="subtle">Your library, favourites and watchlist stay in this browser. Clearing site data removes your changes.</p>';if(!modal.open)modal.showModal()}
 function nav(p,scroll=true){if(!['home','explore','genres','taste','blend','watchlist','quiz'].includes(p))p='home';page=p;if(modal.open)modal.close();render(scroll);}
 function pickMenu(){
  return `<div class="pick-menu" aria-label="Pick a film">
@@ -392,13 +445,14 @@ case 'answer':{let q=questions[quizStep];if(!q)return;if(q.key==='genre')tasteQu
 case 'quiz-back':quizStep=Math.max(0,quizStep-1);render(true);break;
 case 'broaden-quiz':quizExpanded=true;render(true);break;
 case 'watch-tab':watchTab=d.tab;render(false);break;
-case 'surprise':{let ms=MOVIES.filter(m=>!watched.has(m.id)&&!dislikes.has(m.id));if(!ms.length){toast('Every available movie is marked watched');return}let top=ms.sort((a,b)=>b.quality-a.quality).slice(0,18);detail(top[Math.floor(Math.random()*top.length)].id);break}
+case 'surprise':{let ms=MOVIES.filter(guide()).filter(m=>!watched.has(m.id)&&!dislikes.has(m.id));if(!ms.length){toast('No more matches. Try another genre.');return}let top=ms.sort((a,b)=>b.quality-a.quality).slice(0,18);detail(top[Math.floor(Math.random()*top.length)].id);break}
 }
 });
 document.addEventListener('input',e=>{if(e.target.id==='taste-search'){tasteQuery=e.target.value;$('.taste-list').innerHTML=tasteList();$('.taste-list').scrollTop=0}if(e.target.id==='movie-search'){filters.q=e.target.value;updateExplore()}if(e.target.id==='fav-search'){favQ=e.target.value;$('#fav-results').innerHTML=favoritesHTML()}});
-document.addEventListener('change',e=>{if(e.target.id==='seed'){seed=Number(e.target.value);render(false);$('#seed').focus()}if(e.target.dataset.filter){filters[e.target.dataset.filter]=e.target.value;updateExplore()}if(e.target.id==='hide-watched'){filters.hide=e.target.checked;updateExplore()}if(e.target.dataset.blend!==undefined){blend[Number(e.target.dataset.blend)]=Number(e.target.value);render(false)}});
+document.addEventListener('change',e=>{if(e.target.id==='hidden-picks')answers.discovery=e.target.checked?'Surprise me':'Any';if(e.target.id==='seed'){seed=Number(e.target.value);render(false);$('#seed').focus()}if(e.target.dataset.filter){filters[e.target.dataset.filter]=e.target.value;updateExplore()}if(e.target.id==='hide-watched'){filters.hide=e.target.checked;updateExplore()}if(e.target.dataset.blend!==undefined){blend[Number(e.target.dataset.blend)]=Number(e.target.value);render(false)}});
 modal.addEventListener('click',e=>{if(e.target===modal){let r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}});
 modal.addEventListener('close',()=>{if(page==='explore')updateExplore();else if(page)render(false)});
+refreshPopularity()
 render();
 
 // Crossfade stills behind the active row without moving its cards.
