@@ -6,8 +6,8 @@ CinePick helps you decide what to watch. Start with a mood, pair two films you l
 
 ## Find a movie
 
-- **Browse** 3,727 built-in films across 21 genre charts and 20 themed lists. Search Cinemeta for more titles.
-- **Take the quiz** to get recommendations based on your ratings, mood, preferred pace, and available time.
+- **Browse** 4,034 built-in films, including 302 Indian titles. Explore 21 genre charts, 20 themed lists, and three regional and international collections. Search Cinemeta for more titles.
+- **Take the quiz** by choosing a collection or genre, marking two or three favourites, and choosing a mood. Each step is optional.
 - **Pair two films** to find movies that share qualities with both, or combine two genres to see where they overlap.
 - **Build a watchlist** and mark films as watched to keep your recommendations fresh.
 
@@ -16,6 +16,12 @@ CinePick helps you decide what to watch. Start with a mood, pair two films you l
 Genre charts give 90% of the score to the IMDb rating and 10% to a logarithmically scaled popularity measure. The number on a poster is the IMDb rating scaled to 100. That’s why two films with the same displayed score can rank differently.
 
 Theme lists show tagged films first, then label related picks based on shared genres and ratings. Personalized lists can be shorter than 100 when filters narrow the selection.
+
+## How the quiz picks a film
+
+The quiz ranks unwatched candidates by audience ratings, popularity, mood and similarity to your favourites. It compares genres, languages and countries, reduces scores for similarities to disliked films, and leaves out films you already rated. Match percentages are ranking estimates.
+
+When both ratings are available, the audience component blends 55% IMDb via Cinemeta and 45% Letterboxd after scaling both to 100. The catalog includes 989 historical Letterboxd averages matched by normalized title and year from a [partial dataset](https://huggingface.co/datasets/pkchwy/letterboxd-all-movie-data). Other quiz candidates use IMDb alone. Historical scores can change, and title matches can be imperfect. Additional language and country metadata comes from [Letterboxd Movies](https://huggingface.co/datasets/codealchemist01/letterboxd-movies) and Cinemeta.
 
 ## Run locally
 

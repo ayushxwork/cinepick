@@ -32,10 +32,14 @@ function integrate(rows){
    MOVIES.push(m)
    indexByImdb.set(x.id,m)
   }
+  if(x.language)m.language=String(x.language)
+  if(x.lb)m.lb=Number(x.lb)
+  if(x.country)m.country=String(x.country).split(',')[0]
+  if(x.featured)m.featured=true
   m.pop=Number(x.pop??x.popularities?.moviedb)||m.pop||0
   if(x.imdbRating)m.quality=Math.round(Number(x.imdbRating)*10)||0
   delete m.genreCache
-  m.categories=Array.isArray(x.genres)?x.genres.map(String):[]
+  if(Array.isArray(x.genres))m.categories=x.genres.map(String)
   batch.push(m)
  }
  return batch

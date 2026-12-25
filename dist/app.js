@@ -27,6 +27,51 @@ function sectionHead(title,desc,button,pageName){return '<div class="section-hea
 function cover(m,detail=false){return '<button class="cover" style="--light:'+m.light+';--dark:'+m.dark+'" data-action="detail" data-id="'+m.id+'" aria-label="View '+esc(m.title)+'"><div class="art art-'+m.art+'"></div>'+poster(m)+'<span class="score" title="'+('Cinemeta IMDb rating × 10')+'">'+m.quality+'</span><span class="cover-type">'+esc(m.title)+'<small>'+m.year+' • '+esc(m.genre.toUpperCase())+'</small></span></button>'}
 function card(m,note=''){return '<article class="movie-card">'+cover(m)+'<button class="save-icon '+(saved.has(m.id)?'selected':'')+'" aria-label="'+(saved.has(m.id)?'Remove from watchlist':'Save to watchlist')+'" aria-pressed="'+saved.has(m.id)+'" data-action="save" data-id="'+m.id+'">'+icon(saved.has(m.id)?'check':'book')+'</button><div class="movie-meta"><div><button class="movie-title" data-action="detail" data-id="'+m.id+'">'+esc(m.title)+'</button><p class="metadata">'+m.year+' · '+esc(m.genre)+' · '+(m.runtime?m.runtime+'m':'Runtime unavailable')+(watched.has(m.id)?' · Watched':'')+'</p>'+(note?'<p class="match-note">'+esc(note)+'</p>':'')+'</div></div></article>'}
 function grid(ms,notes={},start=1){return '<div class="movie-grid ranked" style="counter-reset:position '+(start-1)+'">'+ms.map(m=>card(m,notes[m.id]||'')).join('')+'</div>'}
+const collections=['Indian cinema','Japan & Korea','World favourites']
+function belongs(m,g){
+ if(g===collections[0])return m.country==='India'
+ if(g===collections[1])return ['Japan','South Korea'].includes(m.country)
+ if(g===collections[2])return m.language!=='English'&&!!m.country&&!['United States','United Kingdom','Canada','Australia','India'].includes(m.country)
+ return filmGenres(m).includes(g)
+}
+function audience(m){
+ return m.lb ? (m.quality ? .55*m.quality+.45*m.lb*20 : m.lb*20) : m.quality
+}
+function reach(m){
+ return Math.max(m.featured?100:0,Math.min(100,Math.log1p(Math.max(0,m.pop||0))*22))
+}
+// Keep more intense titles searchable without featuring them by default.
+const searchOnly=new Set(['tt0290673','tt1029234','tt0856288','tt0337573','tt0073650','tt0870984','tt4016934','tt1588170','tt0119237','tt0144201'])
+function discovery(m){
+ return .72*audience(m)+.28*reach(m)+(m.featured?5:0)
+}
+function affinity(a,b){
+ const ga=filmGenres(a),gb=filmGenres(b)
+ const genres=overlap(ga,gb)/Math.sqrt(ga.length*gb.length)
+ const sameLanguage=a.language!=='Language unavailable'&&a.language===b.language
+ return Math.min(100,75*genres+(sameLanguage?15:0)+(a.country&&a.country===b.country?10:0)+Math.min(12,overlap(a.tags,b.tags)*3))
+}
+function matchScore(m,withMood=true){
+ const signals=[[audience(m),40],[reach(m),15]]
+ const loved=[...favorites].map(movie).filter(Boolean)
+ if(loved.length){
+  const best=loved.map(f=>affinity(m,f)).sort((a,b)=>b-a).slice(0,3)
+  signals.push([best[0]*.7+.3*best.reduce((a,b)=>a+b,0)/best.length,35])
+ }
+ const moods={'Mind-blown':['Mystery','Sci-fi','Fantasy'],'On the edge':['Thriller','Crime','Action','Horror'],Happy:['Comedy','Music','Adventure'],Thoughtful:['Drama','Biography','History','Documentary'],Comforted:['Family','Animation','Romance']}
+ if(withMood&&moods[answers.mood]){
+  signals.push([m.moods.includes(answers.mood)||moods[answers.mood].some(g=>belongs(m,g))?100:10,15])
+ }
+ const penalty=Math.max(0,...[...dislikes].map(movie).filter(Boolean).map(f=>affinity(m,f)))*.14
+ return Math.max(0,Math.round(signals.reduce((s,[n,w])=>s+n*w,0)/signals.reduce((s,[,w])=>s+w,0)-penalty))
+}
+function quizReason(m){
+ const best=ranked([...favorites].map(movie).filter(Boolean),x=>affinity(m,x))[0]
+ const shared=best&&filmGenres(m).filter(g=>belongs(best,g))
+ const why=shared?.length?'Shares '+shared.slice(0,2).join(' and ')+' with '+best.title+'. ':''
+ return why+[m.quality?'IMDb '+(m.quality/10).toFixed(1)+'/10':'',m.lb?'Letterboxd '+m.lb+'/5':'',m.country].filter(Boolean).join(' · ')
+}
+
 const categories='Action Adventure Animation Biography Comedy Crime Documentary Drama Family Fantasy History Horror Music Musical Mystery Romance Sci-fi Sport Thriller War Western'.split(' ')
 let chart=null
 function catalogScore(m){
@@ -36,11 +81,12 @@ function ranked(pool,points=catalogScore){
  return pool.map(m=>({m,n:points(m)})).sort((a,b)=>b.n-a.n||b.m.quality-a.m.quality||a.m.id-b.m.id).map(x=>x.m)
 }
 function chartFilms(name,theme=false){
- if(!theme)return ranked(MOVIES.filter(m=>m.quality&&filmGenres(m).includes(name))).slice(0,100)
+ if(!theme&&collections.includes(name))return ranked(MOVIES.filter(m=>!searchOnly.has(m.imdb)&&belongs(m,name)&&m.quality),discovery).slice(0,100)
+ if(!theme)return ranked(MOVIES.filter(m=>!searchOnly.has(m.imdb)&&m.quality&&filmGenres(m).includes(name))).slice(0,100)
  const direct=ranked(MOVIES.filter(m=>m.tags.includes(name)))
  const weights=new Map()
  for(const seed of direct)for(const g of filmGenres(seed))weights.set(g,(weights.get(g)||0)+1)
- const more=ranked(MOVIES.filter(m=>m.quality&&!direct.includes(m)&&filmGenres(m).some(g=>weights.has(g))),m=>{
+ const more=ranked(MOVIES.filter(m=>!searchOnly.has(m.imdb)&&m.quality&&!direct.includes(m)&&filmGenres(m).some(g=>weights.has(g))),m=>{
   const affinity=filmGenres(m).reduce((s,g)=>s+(weights.get(g)||0),0)/direct.length
   return catalogScore(m)+12*affinity
  })
@@ -50,10 +96,10 @@ function charts(){
  if(chart){
   const {name,theme}=chart,ms=chartFilms(name,theme)
   const notes=Object.fromEntries(ms.map(m=>[m.id,theme?(m.tags.includes(name)?'Theme match':'Related · '+filmGenres(m).join(' / ')):filmGenres(m).join(' / ')]))
-  return '<button class="text-button" data-page="genres">← All lists</button>'+intro(name,theme?'Tagged films first, followed by related picks based on shared genres and ratings.':'Ranked by IMDb rating (90%) and popularity (10%) via Cinemeta. Scores on posters show IMDb ratings out of 100.','Top '+ms.length)+grid(ms,notes)
+  return '<button class="text-button" data-page="genres">← All lists</button>'+intro(name,theme?'Tagged films first, followed by related picks based on shared genres and ratings.':collections.includes(name)?'Audience ratings and popular favourites.': 'Ranked by IMDb rating (90%) and popularity (10%) via Cinemeta. Scores on posters show IMDb ratings out of 100.','Top '+ms.length)+grid(ms,notes)
  }
  const used=new Set()
- return '<section class="section">'+sectionHead('Top 100 by genre','Ranked by IMDb rating and popularity across '+MOVIES.length.toLocaleString()+' films.')+'<div class="genre-grid">'+categories.map(g=>{
+ return '<section class="section">'+sectionHead('Top 100 collections','Explore popular and highly rated films from '+MOVIES.length.toLocaleString()+' films.')+'<div class="genre-grid">'+[...collections,...categories].map(g=>{
   const list=chartFilms(g),m=list.find(x=>!used.has(x.id))||list[0]
   used.add(m.id)
   return '<button class="genre-tile" data-chart="'+g+'" style="--shade:'+m.dark+'">'+poster(m)+'<span class="stamp">Top '+list.length+'</span><span class="caption"><b>'+g+'</b><small>'+esc(m.title)+'</small></span></button>'
@@ -71,7 +117,7 @@ function quick(iconName,title,desc,action,pageName){return '<button class="quick
 function overlap(a,b){return a.filter(x=>b.includes(x)).length}
 function similarity(m,other){return (overlap(m.tags,other.tags)*12+overlap(m.moods,other.moods)*7+(m.genre.toLowerCase()===other.genre.toLowerCase()?12:connections(m,other).some(t=>[m.genre,other.genre].includes(t))?9:0)+(m.pace===other.pace&&m.pace!=="Pace unknown"?6:0))}
 function myMatch(m){let f=[...favorites].map(movie).filter(Boolean);return f.length?f.reduce((s,x)=>s+similarity(m,x),0)/f.length:0}
-function rankedTaste(){return ranked(MOVIES.filter(m=>!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)),m=>myMatch(m)+catalogScore(m)*.35)}
+function rankedTaste(){return ranked(MOVIES.filter(m=>!searchOnly.has(m.imdb)&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)),m=>matchScore(m,false))}
 function tasteReason(m){let f=[...favorites].map(movie).filter(Boolean),matches=[...new Set(f.flatMap(x=>connections(m,x)))];return matches.length?'Shared: '+matches.slice(0,2).join(' · '):'Highly ranked in the catalog'}
 let seed=3
 function connections(a,b){
@@ -118,7 +164,7 @@ return words.length===0||words.every(w=>hay.includes(w));
 function matchesFilters(m){return (!filters.hide||!watched.has(m.id))&&(filters.genre==='All'||filmGenres(m).includes(filters.genre))&&(!filters.tag||m.tags.includes(filters.tag))&&(filters.lang==='All'||m.language===filters.lang)&&(filters.runtime==='Any'||m.runtime>0&&(filters.runtime==='90'?m.runtime<=90:filters.runtime==='120'?m.runtime<=120:m.runtime<=180))&&(matches.has(m.id)||queryMatches(m,filters.q))}
 function resultMovies(){let ms=MOVIES.filter(matchesFilters);return ms.sort((a,b)=>filters.sort==='year'?b.year-a.year:filters.sort==='runtime'?a.runtime-b.runtime:filters.sort==='taste'?(myMatch(b)+b.quality*.2)-(myMatch(a)+a.quality*.2):b.quality-a.quality)}
 function explore(){return intro(filters.tag||'Search films',filters.tag?'Films from this theme.':'Search '+MOVIES.length.toLocaleString()+' loaded films and the wider Cinemeta catalog.')+
-'<div class="filterbar"><input class="field search-field" id="movie-search" type="search" placeholder="Search titles or vibes…" aria-label="Search titles or vibes" value="'+esc(filters.q)+'"><select class="select" aria-label="Language" data-filter="lang">'+opts(['All','English','Hindi','Japanese'],filters.lang)+'</select><select class="select" aria-label="Maximum runtime" data-filter="runtime">'+optionList([['Any','Any runtime'],['90','90 min or less'],['120','2 hours or less'],['180','3 hours or less']],filters.runtime)+'</select><select class="select" aria-label="Sort" data-filter="sort">'+optionList([['quality','Highest quality'],['year','Newest first'],['runtime','Shortest first'],['taste','Personal match']],filters.sort)+'</select></div>'+
+'<div class="filterbar"><input class="field search-field" id="movie-search" type="search" placeholder="Search titles or vibes…" aria-label="Search titles or vibes" value="'+esc(filters.q)+'"><select class="select" aria-label="Language" data-filter="lang">'+opts(['All','English','Hindi','Tamil','Telugu','Malayalam','Kannada','Bengali','Marathi','Japanese','Korean','Spanish','French'],filters.lang)+'</select><select class="select" aria-label="Maximum runtime" data-filter="runtime">'+optionList([['Any','Any runtime'],['90','90 min or less'],['120','2 hours or less'],['180','3 hours or less']],filters.runtime)+'</select><select class="select" aria-label="Sort" data-filter="sort">'+optionList([['quality','Highest quality'],['year','Newest first'],['runtime','Shortest first'],['taste','Personal match']],filters.sort)+'</select></div>'+
 '<div class="chips" id="genre-chips">'+genres.map(g=>'<button class="chip '+(filters.genre===g?'selected':'')+'" data-action="filter-genre" data-genre="'+esc(g)+'">'+esc(g)+'</button>').join('')+(filters.tag?'<button data-action="clear-tag" class="chip selected">'+esc(filters.tag)+' ×</button>':'')+'</div>'+
 '<div class="count-row"><span id="results-count"></span><label><input id="hide-watched" type="checkbox" '+(filters.hide?'checked':'')+'> Hide watched</label></div><div id="online" role="status"></div><div id="explore-results"></div>'}
 function reactToSearch(state){
@@ -143,9 +189,9 @@ function empty(title,desc,cta,action,pg){return '<div class="empty">'+icon('film
 function nano(){return (chart?'':`<section class="marquee"><div><span class="eyebrow">Cinepick &nbsp; / &nbsp; The night edition</span><h1>Films by <i>genre</i></h1><button class="primary" data-page="quiz">Take the movie quiz →</button></div><img src="frame.svg" alt="Frame, the film critic"></section>`)+charts()}
 function favoritesHTML(){let ms=MOVIES.filter(m=>!favQ||m.title.toLowerCase().includes(favQ.toLowerCase())).sort((a,b)=>Number(favorites.has(b.id))-Number(favorites.has(a.id))||b.quality-a.quality).slice(0,12);return ms.length?ms.map(m=>'<button class="fav-item '+(favorites.has(m.id)?'selected':'')+'" data-action="favorite" data-id="'+m.id+'" aria-pressed="'+favorites.has(m.id)+'"><span class="mini-art" style="--light:'+m.light+';--dark:'+m.dark+'">'+poster(m)+'</span><span><b>'+esc(m.title)+'</b><small>'+m.year+' · '+esc(m.language)+'</small></span><span class="indicator">'+(favorites.has(m.id)?'✓':'+')+'</span></button>').join(''):'<p class="subtle">No films found. Try another title.</p>'}
 function taste(){
-const f=[...favorites].map(movie).filter(Boolean),rs=rankedTaste().slice(0,100),notes={};rs.forEach(m=>notes[m.id]=tasteReason(m));
+const f=[...favorites].map(movie).filter(Boolean),rs=rankedTaste().slice(0,100),notes={};rs.forEach(m=>notes[m.id]=matchScore(m,false)+'% match · '+quizReason(m));
 return intro('My taste profile','Only films you like shape this profile. Your likes stay in this browser.')+portrait(f)+'<div class="profile-panel"><div class="section-head"><div><h3>Choose your favourites</h3><p>Select a few films you enjoyed to get recommendations that better match your taste.</p></div><span class="lime">'+favorites.size+' selected</span></div><div class="favorites-row">'+f.map(m=>'<span class="favorite-pill">'+esc(m.title)+' <button aria-label="Remove '+esc(m.title)+' from favourites" data-action="favorite" data-id="'+m.id+'">×</button></span>').join('')+'</div><input class="field" id="fav-search" type="search" placeholder="Search for a favourite movie…" value="'+esc(favQ)+'" aria-label="Search favourite movies"><div id="fav-results" class="fav-grid">'+favoritesHTML()+'</div></div>'+
-(f.length?'<section class="section">'+sectionHead('Recommended for you','Films ranked by similarity to your favourites, then ratings and popularity.')+grid(rs,notes)+'</section>':empty('Your taste is a blank slate','Add a favourite above to get personalised picks.','Search films','','explore'))
+(f.length?'<section class="section">'+sectionHead('Recommended for you','Based on your taste, audience ratings and popularity.')+grid(rs,notes)+'</section>':empty('Your taste is a blank slate','Add a favourite above to get personalised picks.','Search films','','explore'))
 }
 let merging=false,duo=['','']
 const extraGenres=['Comedy,Sci-fi','Drama,Thriller','Drama,Mystery','Drama,Adventure','Action,Thriller','Comedy,Crime','Comedy,Drama','Adventure,Family','History','Adventure,Comedy','Drama,Family','Family','Adventure,Crime','Thriller,Action','Action,Sci-fi','Comedy,Family','Action,Comedy','Sci-fi,Adventure','Drama','Family','Musical','Drama','Sport','Sport','Sport','Family','Comedy','Fantasy,Adventure','Family,Fantasy','Fantasy,Adventure','Romance,Fantasy','Biography','Adventure,Fantasy','Animation,Mystery','Fantasy,Adventure','Fantasy,Family','Comedy','Comedy,Sci-fi','Family,Fantasy','Sport']
@@ -232,57 +278,39 @@ function blendScore(m,a,b){let x=similarity(m,a),y=similarity(m,b);return (x+y)*
 function watchlist(){let ms=MOVIES.filter(m=>(watchTab==='saved'?saved:watched).has(m.id));return intro('Your collection.','Save films for another night and mark watched movies to keep your recommendations fresh.')+'<div class="chips"><button class="chip '+(watchTab==='saved'?'selected':'')+'" data-action="watch-tab" data-tab="saved">Watchlist ('+saved.size+')</button><button class="chip '+(watchTab==='watched'?'selected':'')+'" data-action="watch-tab" data-tab="watched">Watched ('+watched.size+')</button></div>'+(ms.length?grid(ms):empty(watchTab==='saved'?'Nothing saved yet':'No watched films yet',watchTab==='saved'?'Bookmark any film to keep it here.':'Open a film and mark it watched.','Search films','','explore'))}
 const questions=[
 {key:'mood',q:'What do you want to feel tonight?',d:'Pick the mood that sounds right to you.',o:[['Mind-blown','◈','A story that challenges your perspective'],['Happy','☀','Uplifting, clever or fun'],['On the edge','ϟ','A gripping mystery or adventure'],['Thoughtful','◉','Something that stays with you'],['Comforted','♡','Warm and familiar'],['Any','✳','I’m open to anything']]},
-{key:'detail',q:'What sounds best?',d:'Let’s narrow the vibe.',o:()=>({Happy:[['Witty','✳','Smart and funny'],['Inspiring','✦','Something uplifting'],['Friendship','♡','Feel-good connections'],['Any','◈','Any happy film']],Comforted:[['Cozy','☀','Soft and familiar'],['Kindness','♡','Human warmth'],['Magic','✦','A little wonder'],['Any','◈','Any comfort watch']], 'Mind-blown':[['Time puzzles','◴','A clever use of time'],['Puzzle box','◈','Put the clues together'],['Unusual reality','◐','Question the world'],['Any','✳','Any mind-bender']],Thoughtful:[['Identity','◇','Big questions about ourselves'],['Human connection','♡','Meaningful relationships'],['Inspiring','✦','A rewarding journey'],['Any','◈','Any thoughtful film']], 'On the edge':[['Whodunit','◎','Detective-style mystery'],['Adventure','✦','An exciting journey'],['Problem-solving','⌘','Clever challenges'],['Any','◈','Any gripping film']],Any:[['Hidden gem','✦','Discover something overlooked'],['Witty','✳','A clever watch'],['Dreamlike','◐','An unusual world'],['Any','◈','Surprise me']]}[answers.mood||'Any'])},
-{key:'pace',q:'Pick your pace.',d:'How do you want the story to unfold?',o:[['Slow burn','◔','Atmosphere and a gradual build'],['Balanced','◑','A little of everything'],['Fast paced','ϟ','Keep me engaged'],['Any','✳','Doesn’t matter']]},
-{key:'runtime',q:'How much time do you have?',d:'We’ll respect your available time.',o:[['90','◴','90 minutes or less'],['120','◷','Up to two hours'],['180','◶','Up to three hours'],['Any','∞','No time limit']]},
-{key:'language',q:'Which language tonight?',d:'Choose what you’re in the mood for.',o:[['English','EN','English-language films'],['Hindi','HI','Hindi-language films'],['Japanese','JP','Japanese-language films'],['Any','◎','Any available language']]},
-{key:'adventure',q:'What kind of discovery?',d:'One last thing before your picks.',o:[['Familiar','♡','Closer to my existing taste'],['Hidden gem','✦','An under-the-radar pick'],['International','◎','A film outside English cinema'],['Any','✳','Anything great']]}
 ];
-const labels={90:'Under 90 min',120:'Under 2 hours',180:'Under 3 hours',Any:'Any'};
+const labels={Any:'Any'};
 const dislikes=new Set(read('dislikes',[]))
-const genreExamples={'Sci-fi':4,Mystery:6,Drama:1,Animation:28,Comedy:19,Adventure:7}
-questions.unshift({key:'genre',q:'Which genre sounds good tonight?',d:'Choose a genre to rate films you’ve seen and find your next watch.',o:()=>Object.entries(genreExamples).map(([g,id])=>[g,poster(movie(id)),movie(id).title])},{key:'taste',o:[]})
-for(const g of categories)genreExamples[g]??=chartFilms(g)[0].id
-function inGenre(m){
- const g=answers.genre
- return !g||g==='Any'||filmGenres(m).includes(g)
-}
-function genreRating(m,set){
- const refs=[...set].map(movie).filter(x=>x&&inGenre(x))
- return refs.reduce((total,x)=>total+similarity(m,x),0)/Math.max(1,refs.length)
-}
+const genreExamples={'Indian cinema':19,'Japan & Korea':28,'World favourites':3,Action:17,Comedy:8,Drama:9,'Sci-fi':4,Mystery:6,Animation:15,Adventure:7}
+for(const g of [...collections,'Romance','Horror','Thriller'])genreExamples[g]=chartFilms(g)[0].id
+questions.unshift({key:'genre',q:'Where should we start?',d:'Choose one collection or genre. Skip for a mix of everything.',o:()=>Object.entries(genreExamples).map(([g,id])=>[g,poster(movie(id)),movie(id).title])},{key:'taste',o:[]})
+function inGenre(m){return !answers.genre||answers.genre==='Any'||belongs(m,answers.genre)}
 let tasteQuery=''
 function tasteList(){
- const items=MOVIES.filter(m=>inGenre(m)&&m.title.toLowerCase().includes(tasteQuery.trim().toLowerCase())).sort((a,b)=>Number(b.id===genreExamples[answers.genre])-Number(a.id===genreExamples[answers.genre]))
- return items.slice(0,100).map(m=>`<div class="taste-row"><span class="mini-art" style="--light:${m.light};--dark:${m.dark}">${poster(m)}</span><span>${esc(m.title)} <small>${m.year}</small></span>${[['like','Loved',favorites],['avoid','Disliked',dislikes]].map(([key,label,set])=>`<button class="chip" data-action="${key}" data-id="${m.id}" aria-label="${label} ${esc(m.title)}" aria-pressed="${set.has(m.id)}">${label}</button>`).join('')}</div>`).join('')||'<p>No matches. Add a title using search to include it here.</p>'
+ const q=tasteQuery.trim().toLowerCase()
+ const items=ranked(MOVIES.filter(m=>q?m.title.toLowerCase().includes(q):!searchOnly.has(m.imdb)&&inGenre(m)&&m.year<=new Date().getFullYear()&&m.quality>=65),m=>discovery(m)+(q&&m.title.toLowerCase()===q?150:0))
+ return items.slice(0,8).map(m=>`<div class="taste-row"><span class="mini-art" style="--light:${m.light};--dark:${m.dark}">${poster(m)}</span><span>${esc(m.title)} <small>${m.year}</small></span>${[['like','Loved',favorites],['avoid','Disliked',dislikes]].map(([key,label,set])=>`<button class="chip" data-action="${key}" data-id="${m.id}" aria-label="${label} ${esc(m.title)}" aria-pressed="${set.has(m.id)}">${label}</button>`).join('')}</div>`).join('')||'<p>No matches. Add a title using search to include it here.</p>'
 }
-function tasteCount(){const count=set=>MOVIES.filter(m=>inGenre(m)&&set.has(m.id)).length;return count(favorites)+' loved · '+count(dislikes)+' disliked'}
+function tasteCount(){const count=set=>set.size;return count(favorites)+' loved · '+count(dislikes)+' disliked overall'}
 function tasteQuestion(){
- return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question 2 of ${questions.length}</div><div class="progress"><span style="width:${200/questions.length}%"></span></div><div class="quiz-pane"><h1>Which ${answers.genre==='Any'?'':esc(answers.genre)+' '}films did you love?</h1><p>Select <strong>Loved</strong> on a few films you enjoyed for more personalized recommendations. Skip any you haven’t seen. Your ratings stay in this browser.</p><input type="search" class="field" id="taste-search" aria-label="Search films" placeholder="Search these films…" value="${esc(tasteQuery)}"><div class="taste-list">${tasteList()}</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><span id="taste-count" aria-live="polite">${tasteCount()}</span><button class="primary" data-action="answer" data-value="Any">Continue →</button></div></div></div>`
-}
-function closestTaste(m,set){
- let best=null,score=0
- for(const id of set){const film=movie(id);if(!film||!inGenre(film))continue
- const value=similarity(m,film)
- if(value>score){best=film;score=value}}
- return {best,score}
+ return `<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button>Question 2 of ${questions.length}</div><div class="progress"><span style="width:${200/questions.length}%"></span></div><div class="quiz-pane"><h1>Which films did you love?</h1><p>Pick just <strong>2 or 3 favourites</strong>, then continue. You can skip the rest or search for any film.</p><input type="search" class="field" id="taste-search" aria-label="Search films" placeholder="Search all films…" value="${esc(tasteQuery)}"><div class="taste-list">${tasteList()}</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back">Back</button><span id="taste-count" aria-live="polite">${tasteCount()}</span><button class="primary" data-action="answer" data-value="Any">Continue →</button></div></div></div>`
 }
 function quiz(){if(quizStep===1)return tasteQuestion();if(quizStep>=questions.length)return quizResults();let q=questions[quizStep],o=typeof q.o==='function'?q.o():q.o;return '<div class="quiz-shell"><div class="quiz-top"><button class="text-button" data-page="genres">Close quiz</button><span>Question '+(quizStep+1)+' of '+questions.length+'</span></div><div class="progress" aria-label="Quiz progress"><span style="width:'+((quizStep+1)/questions.length*100)+'%"></span></div><div class="quiz-pane"><span class="eyebrow">Pick a film · Movie quiz</span><h1>'+q.q+'</h1><p>'+q.d+'</p><div class="quiz-options">'+o.map(([v,ic,d])=>'<button class="option '+(answers[q.key]===v?'active':'')+'" data-action="answer" data-value="'+esc(v)+'"><span class="option-icon">'+ic+'</span><span><strong>'+esc(labels[v]||v)+'</strong><small>'+esc(d)+'</small></span></button>').join('')+'</div><div class="quiz-bottom"><button class="text-button" data-action="quiz-back" '+(quizStep===0?'disabled':'')+'>Back</button><button class="text-button" data-action="answer" data-value="Any">Skip question</button></div></div></div>'}
-function moodRank(m){let mood=answers.mood||'Any',detail=answers.detail||'Any',pace=answers.pace||'Any',adventure=answers.adventure||'Any';
-let score=closestTaste(m,favorites).score+genreRating(m,favorites)*.65-closestTaste(m,dislikes).score-genreRating(m,dislikes)*.45+catalogScore(m)*.3+(mood==='Any'?12:m.moods.includes(mood)?38:0)+(detail==='Any'?8:m.tags.includes(detail)||m.genre===detail?24:0)+(pace==='Any'?5:m.pace===pace?15:0);
-if(adventure==='Familiar')score+=genreRating(m,favorites)*.24;if(adventure==='Hidden gem'&&m.tags.includes('Hidden gem'))score+=18;if(adventure==='International'&&m.language!=='English')score+=18;return score}
-function quizReason(m){let text=[];const ref=closestTaste(m,favorites).best;if(ref){const shared=connections(m,ref)[0]||m.moods.find(x=>ref.moods.includes(x))||m.pace;text.push('“'+ref.title+'” ('+shared+')')}if(m.moods.includes(answers.mood))text.push(answers.mood.toLowerCase()+' mood');if(m.tags.includes(answers.detail)||m.genre===answers.detail)text.push(answers.detail.toLowerCase());if(m.pace===answers.pace)text.push(answers.pace.toLowerCase());if(answers.adventure==='Hidden gem'&&m.tags.includes('Hidden gem'))text.push('a hidden gem');return text.length?'Matches '+text.join(', ')+'.':'A strong quality pick within your available filters.'}
-function quizResults(){let ms=ranked(MOVIES.filter(m=>(quizExpanded||inGenre(m))&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)&&(quizExpanded||!answers.language||answers.language==='Any'||m.language===answers.language)&&(quizExpanded||!answers.runtime||answers.runtime==='Any'||m.runtime>0&&m.runtime<=Number(answers.runtime))),moodRank).slice(0,100);
-
+function quizResults(){
+ const pool=MOVIES.filter(m=>!searchOnly.has(m.imdb)&&m.year>0&&m.year<=new Date().getFullYear()&&(quizExpanded||inGenre(m))&&!favorites.has(m.id)&&!dislikes.has(m.id)&&!watched.has(m.id)&&m.quality>0&&m.runtime>=60)
+ const preferred=m=>m.quality>=65&&(m.lb||m.featured||m.pop>=3||m.country==='India')
+ const order=m=>matchScore(m)+discovery(m)/1000
+ const ms=ranked(pool.filter(preferred),order).slice(0,100)
+ if(ms.length<100)ms.push(...ranked(pool.filter(m=>!preferred(m)&&m.quality>=60),order).slice(0,100-ms.length))
 let top=ms[0];let picked=Object.entries(answers).filter(([k,v])=>!quizExpanded?v!=='Any':v!=='Any'&&!['genre','language','runtime'].includes(k)).map(([k,v])=>labels[v]||v);
-return '<div class="quiz-shell">'+intro('Tonight’s picks.',quizExpanded?'Showing all genres, languages and runtimes.':'Ranked using your ratings and quiz answers.','Quiz complete')+'<div class="chips">'+picked.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')+'</div>'+
-(!top?empty('No unseen matches left','Try all genres, languages and runtimes, or retake the quiz.','Broaden criteria','broaden-quiz'):'<div class="result-top">'+cover(top)+'<div><span class="result-label">Best available match</span><h2>'+esc(top.title)+'</h2><div class="metadata">'+top.year+' · ' +esc(top.language)+' · '+top.runtime+' min</div><p>'+esc(top.description)+'</p><p class="lime" style="font-size:14px">'+esc(quizReason(top))+'</p><div class="actions" style="margin-top:14px"><button class="primary" data-action="detail" data-id="'+top.id+'">View movie</button><button class="secondary" data-action="save" data-id="'+top.id+'">'+icon(saved.has(top.id)?'check':'book')+(saved.has(top.id)?'Saved':'Save')+'</button></div></div></div>'+
-(ms.length>1?'<h3 style="margin-bottom:13px">Two more to consider</h3><div class="result-runners">'+ms.slice(1,3).map(m=>'<div class="runner">'+cover(m)+'<div><h3>'+esc(m.title)+'</h3><p>'+m.runtime+' min · ' +esc(m.language)+'</p><p>'+esc(quizReason(m))+'</p><button class="text-button" data-action="detail" data-id="'+m.id+'">View details</button></div></div>').join('')+'</div>':'')+(ms.length>3?'<h3>More ranked picks</h3>'+grid(ms.slice(3),{},4):'')+(quizExpanded?'<p class="note">Language and runtime filters relaxed.</p>':''))+'<div class="actions"><button class="secondary" data-action="start-quiz">Take quiz again</button><button class="text-button" data-page="explore">Search films</button></div></div>'}
+return '<div class="quiz-shell">'+intro('Tonight’s picks.',quizExpanded?'Showing all collections.':'Your taste, mood, audience ratings and popularity. Match scores are estimates.','Quiz complete')+'<div class="chips">'+picked.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')+'</div>'+
+(!top?empty('No unseen matches left','Try all collections or retake the quiz.','Broaden criteria','broaden-quiz'):'<div class="result-top">'+cover(top)+'<div><span class="result-label">'+matchScore(top)+'% match</span><h2>'+esc(top.title)+'</h2><div class="metadata">'+top.year+' · ' +esc(top.language==='Language unavailable'?top.country||top.genre:top.language)+' · '+top.runtime+' min</div><p>'+esc(top.description)+'</p><p class="lime" style="font-size:14px">'+esc(quizReason(top))+'</p><div class="actions" style="margin-top:14px"><button class="primary" data-action="detail" data-id="'+top.id+'">View movie</button><button class="secondary" data-action="save" data-id="'+top.id+'">'+icon(saved.has(top.id)?'check':'book')+(saved.has(top.id)?'Saved':'Save')+'</button></div></div></div>'+
+(ms.length>1?'<h3 style="margin-bottom:13px">Two more to consider</h3><div class="result-runners">'+ms.slice(1,3).map(m=>'<div class="runner">'+cover(m)+'<div><h3>'+esc(m.title)+'</h3><p>'+m.runtime+' min · ' +esc(m.language==='Language unavailable'?m.country||m.genre:m.language)+'</p><p>'+matchScore(m)+'% match · '+esc(quizReason(m))+'</p><button class="text-button" data-action="detail" data-id="'+m.id+'">View details</button></div></div>').join('')+'</div>':'')+(ms.length>3?'<details><summary>See '+(ms.length-3)+' more picks</summary>'+grid(ms.slice(3),Object.fromEntries(ms.slice(3).map(m=>[m.id,matchScore(m)+'% match'])),4)+'</details>':'')+(quizExpanded?'<p class="note">All collections included.</p>':''))+'<div class="actions"><button class="secondary" data-action="start-quiz">Take quiz again</button><button class="text-button" data-page="explore">Search films</button></div></div>'}
 function detail(id){let m=movie(id);if(!m)return;
 let similar=nearby(m).slice(0,4);
 modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><div class="detail-layout">'+cover(m)+'<div><div class="mini-label">'+esc(m.genre)+' / '+esc(m.language)+'</div><h2>'+esc(m.title)+'</h2><div class="metadata">'+m.year+' · '+(m.runtime?m.runtime+' minutes':'Runtime unavailable')+' · '+esc(m.pace)+'</div><p>'+esc(m.description)+'</p><div class="detail-score"><strong>'+m.quality+'/100</strong><span>'+('Cinemeta · IMDb rating × 10')+'</span></div><div class="chips">'+m.tags.map(t=>'<button class="chip" data-action="tag" data-tag="'+esc(t)+'">'+esc(t)+'</button>').join('')+'</div><div class="detail-buttons"><button class="primary" data-action="similar" data-id="'+m.id+'">More like this</button><button class="primary" data-action="save" data-id="'+m.id+'">'+icon(saved.has(m.id)?'check':'book')+(saved.has(m.id)?'Saved':'Watchlist')+'</button><button class="secondary" data-action="favorite-detail" data-id="'+m.id+'">'+icon('heart')+(favorites.has(m.id)?'Liked ♥':'Like film')+'</button><button class="secondary" data-action="watched" data-id="'+m.id+'">'+icon('check')+(watched.has(m.id)?'Watched':'Mark watched')+'</button></div><p class="note">Check local age classifications and content guidance before viewing. Original artwork is illustrative.</p></div></div><div class="modal-section"><h3 style="margin-bottom:16px">More with a similar feel</h3>'+grid(similar)+'</div>';
 if(!modal.open)modal.showModal();modal.dataset.detail=String(id)}
-function about(){modal.dataset.detail='';modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><h2>About Cinepick</h2><p class="subtle" style="margin:16px 0">The catalog includes a Cinemeta snapshot and expands as you browse. Genre lists weight IMDb ratings at 90% and log-scaled TMDB popularity at 10% (capped at 100, missing popularity counts as zero). Explore, pairing, quiz and favourite searches send your title query to Cinemeta. Added films use Cinemeta’s IMDb rating scaled to 100, with zero for missing data. Genre tags help match these titles. Mood and pace are curated only for starter films. Posters load from MetaHub.</p><p class="subtle">Your library, favourites and watchlist stay in this browser. Clearing site data removes your changes.</p>';if(!modal.open)modal.showModal()}
+function about(){modal.dataset.detail='';modal.innerHTML='<button class="modal-close" data-action="close-modal" aria-label="Close">×</button><h2>About Cinepick</h2><p class="subtle" style="margin:16px 0">Quiz scores combine taste, mood, popularity and audience ratings. Letterboxd averages come from a partial historical dataset matched by film title and year. Films without a match use IMDb alone. The catalog includes a Cinemeta snapshot and expands as you browse. Genre lists weight IMDb ratings at 90% and log-scaled TMDB popularity at 10% (capped at 100, missing popularity counts as zero). Explore, pairing, quiz and favourite searches send your title query to Cinemeta. Added films use Cinemeta’s IMDb rating scaled to 100, with zero for missing data. Genre tags help match these titles. Mood and pace are curated only for starter films. Posters load from MetaHub.</p><p class="subtle">Your library, favourites and watchlist stay in this browser. Clearing site data removes your changes.</p>';if(!modal.open)modal.showModal()}
 function nav(p,scroll=true){if(!['home','explore','genres','taste','blend','watchlist','quiz'].includes(p))p='home';page=p;if(modal.open)modal.close();render(scroll);}
 function pickMenu(){
  return `<div class="pick-menu" aria-label="Pick a film">
@@ -338,7 +366,7 @@ if(d.pickFilter)return openMix(0,'filter',b.previousElementSibling)
 if(d.slot!=null)return openMix(Number(d.slot),merging?'genre':'pair')
 if(d.page==='blend')merging=!!d.merge
 if(d.chart||d.theme){chart={name:d.chart||d.theme,theme:!!d.theme};nav('genres');return}
-if(d.page){chart=null;if(d.page==='explore'&&page!=='explore')resetFilters();nav(d.page);return}
+if(d.page){chart=null;if(d.page==='quiz'&&page!=='quiz'){quizStep=0;answers={};tasteQuery='';quizExpanded=false}if(d.page==='explore'&&page!=='explore')resetFilters();nav(d.page);return}
 switch(d.action){
 case 'search':resetFilters();nav('explore');$('#movie-search').focus();break;
 case 'detail':detail(id);break;
